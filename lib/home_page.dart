@@ -15,6 +15,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final HomePageLogic _logic;
+  final _errorScrollController = ScrollController();
 
   Future<void> _showLuaCheatSheetDialog() async {
     final cheatSheetContent = await _logic.loadLuaCheatSheet();
@@ -63,6 +64,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _errorScrollController.dispose();
     _logic.dispose();
     super.dispose();
   }
@@ -161,8 +163,10 @@ class _HomePageState extends State<HomePage> {
                              child: ConstrainedBox(
                                constraints: const BoxConstraints(maxHeight: 140),
                                child: Scrollbar(
+                                 controller: _errorScrollController,
                                  thumbVisibility: true,
                                  child: SingleChildScrollView(
+                                   controller: _errorScrollController,
                                    child: Text(
                                      _logic.errorMessage!,
                                      style: TextStyle(
