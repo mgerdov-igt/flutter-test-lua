@@ -1,44 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'home_page.dart';
-import 'mqtt_service.dart';
-
-// Broker URI and subscriber ID — edit to match your broker.
-const String _brokerUri = 'tcp://localhost:1883';
-const String _subscriberId = 'aor-subscriber';
 
 void main() {
-  final service = MqttService(brokerUri: _brokerUri, subscriberId: _subscriberId);
-  service.connect();
-  runApp(MqttMonitorApp(mqttService: service));
+  runApp(const LuaScriptRunnerApp());
 }
 
-class MqttMonitorApp extends StatefulWidget {
-  final MqttService mqttService;
+class LuaScriptRunnerApp extends StatelessWidget {
+  const LuaScriptRunnerApp({super.key, this.assetBundle});
 
-  const MqttMonitorApp({super.key, required this.mqttService});
-
-  @override
-  State<MqttMonitorApp> createState() => _MqttMonitorAppState();
-}
-
-class _MqttMonitorAppState extends State<MqttMonitorApp> {
-  @override
-  void dispose() {
-    widget.mqttService.disconnect();
-    super.dispose();
-  }
+  final AssetBundle? assetBundle;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'MQTT Monitor',
+      title: 'Lua Script Runner',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
         useMaterial3: true,
       ),
-      home: HomePage(mqttService: widget.mqttService),
+      home: HomePage(assetBundle: assetBundle),
     );
   }
 }
+

@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "mqtt_monitor" "\0"
+            VALUE "FileDescription", "lua_script_runner" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "mqtt_monitor" "\0"
+            VALUE "InternalName", "lua_script_runner" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "mqtt_monitor.exe" "\0"
-            VALUE "ProductName", "mqtt_monitor" "\0"
+            VALUE "OriginalFilename", "lua_script_runner.exe" "\0"
+            VALUE "ProductName", "lua_script_runner" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

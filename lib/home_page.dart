@@ -1,50 +1,69 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
-import 'mqtt_service.dart';
+import 'home_page_logic.dart';
 
-/// Root page: connection status bar + two event panels side by side.
 class HomePage extends StatefulWidget {
-  final MqttService mqttService;
+  const HomePage({super.key, this.assetBundle});
 
-  const HomePage({super.key, required this.mqttService});
+  final AssetBundle? assetBundle;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  StreamSubscription<MqttConnectionStatus>? _statusSub;
-  StreamSubscription<MqttMessage>? _messageSub;
+  late final HomePageLogic _logic;
 
-  MqttConnectionStatus _status = MqttConnectionStatus.disconnected;
-  final List<MqttMessage> _barcodeEvents = [];
-  final List<MqttMessage> _printerEvents = [];
+  Future<void> _showLuaCheatSheetDialog() async {
+    final cheatSheetContent = await _logic.loadLuaCheatSheet();
+    if (!mounted || cheatSheetContent == null) {
+      return;
+    }
 
-  static const int _maxEvents = 100;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Lua Cheat Sheet'),
+        content: SizedBox(
+          width: 700,
+          height: 500,
+          child: Markdown(
+            data: cheatSheetContent,
+            selectable: true,
+            styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(dialogContext)).copyWith(
+              code: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                backgroundColor: Colors.grey.shade200,
+              ),
+              codeblockDecoration: BoxDecoration(
+                color: Colors.grey.shade200,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _statusSub = widget.mqttService.statusStream.listen((s) {
-      setState(() => _status = s);
-    });
-    _messageSub = widget.mqttService.messageStream.listen((msg) {
-      setState(() {
-        final list = msg.topic == MonitorTopic.barcode
-            ? _barcodeEvents
-            : _printerEvents;
-        list.insert(0, msg);
-        if (list.length > _maxEvents) list.removeLast();
-      });
-    });
+    _logic = HomePageLogic(assetBundle: widget.assetBundle);
   }
 
   @override
   void dispose() {
-    _statusSub?.cancel();
-    _messageSub?.cancel();
+    _logic.dispose();
     super.dispose();
   }
 
@@ -52,196 +71,217 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('MQTT Monitor'),
-        actions: [_ConnectionChip(status: _status)],
-      ),
-      body: Row(
-        children: [
-          Expanded(
-            child: _EventPanel(
-              title: 'Barcode',
-              topic: 'or/dam/barcode',
-              icon: Icons.qr_code_scanner,
-              color: Colors.blue,
-              events: _barcodeEvents,
-              onClear: () => setState(() => _barcodeEvents.clear()),
-            ),
+        title: const Text('Lua Script Runner'),
+        actions: [
+          FilledButton.icon(
+            onPressed: _logic.runScript,
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Run Script'),
           ),
-          const VerticalDivider(width: 1),
-          Expanded(
-            child: _EventPanel(
-              title: 'Printer',
-              topic: 'or/dam/printer',
-              icon: Icons.print_outlined,
-              color: Colors.teal,
-              events: _printerEvents,
-              onClear: () => setState(() => _printerEvents.clear()),
-            ),
-          ),
+          const SizedBox(width: 12),
         ],
       ),
-    );
-  }
-}
-
-// ── Status chip in AppBar ────────────────────────────────────────────────────
-
-class _ConnectionChip extends StatelessWidget {
-  final MqttConnectionStatus status;
-
-  const _ConnectionChip({required this.status});
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, color) = switch (status) {
-      MqttConnectionStatus.connected => ('Connected', Colors.green),
-      MqttConnectionStatus.connecting => ('Connecting…', Colors.orange),
-      MqttConnectionStatus.disconnected => ('Disconnected', Colors.grey),
-      MqttConnectionStatus.error => ('Error', Colors.red),
-    };
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: Chip(
-        label: Text(label, style: const TextStyle(fontSize: 12)),
-        backgroundColor: color.withValues(alpha: 0.15),
-        side: BorderSide(color: color.withValues(alpha: 0.5)),
-        padding: EdgeInsets.zero,
-        labelPadding: const EdgeInsets.symmetric(horizontal: 8),
-        visualDensity: VisualDensity.compact,
-      ),
-    );
-  }
-}
-
-// ── Single topic event panel ─────────────────────────────────────────────────
-
-class _EventPanel extends StatelessWidget {
-  final String title;
-  final String topic;
-  final IconData icon;
-  final Color color;
-  final List<MqttMessage> events;
-  final VoidCallback onClear;
-
-  const _EventPanel({
-    required this.title,
-    required this.topic,
-    required this.icon,
-    required this.color,
-    required this.events,
-    required this.onClear,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Header
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          color: color.withValues(alpha: 0.08),
+      body: ListenableBuilder(
+        listenable: _logic,
+        builder: (context, _) => Padding(
+          padding: const EdgeInsets.all(16.0),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 18, color: color),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            // Left panel: inputs/outputs
+            SizedBox(
+              width: 280,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      color: color,
+                  const Text(
+                    'Inputs',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _logic.betAmountController,
+                    decoration: const InputDecoration(
+                      labelText: 'Bet Amount',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.attach_money),
                     ),
-                  ),
-                  Text(
-                    topic,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: Colors.grey),
-                  ),
-                ],
-              ),
-              const Spacer(),
-              Text(
-                '${events.length} events',
-                style:
-                    Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: events.isEmpty ? null : onClear,
-                icon: const Icon(Icons.clear_all, size: 14),
-                label: const Text('Clear'),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        // Event list
-        Expanded(
-          child: events.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 40, color: Colors.grey.shade300),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Waiting for events…',
-                        style: TextStyle(color: Colors.grey.shade500),
-                      ),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
                     ],
                   ),
-                )
-              : ListView.separated(
-                  itemCount: events.length,
-                  separatorBuilder: (context, index) =>
-                      const Divider(height: 1, indent: 12, endIndent: 12),
-                  itemBuilder: (context, index) {
-                    final e = events[index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      child: Column(
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _logic.numBoardsController,
+                    decoration: const InputDecoration(
+                      labelText: 'Number of Boards',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.grid_view),
+                    ),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Output',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    readOnly: true,
+                    decoration: InputDecoration(
+                      labelText: 'Wager Price',
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.calculate),
+                      filled: true,
+                      fillColor: Colors.grey.shade100,
+                    ),
+                    controller: _logic.wagerPriceController,
+                  ),
+                  if (_logic.errorMessage != null) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            _formatTime(e.receivedAt),
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: Colors.grey),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            e.payload,
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
+                          Icon(Icons.error_outline,
+                              color: Colors.red.shade700, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                             child: ConstrainedBox(
+                               constraints: const BoxConstraints(maxHeight: 140),
+                               child: Scrollbar(
+                                 thumbVisibility: true,
+                                 child: SingleChildScrollView(
+                                   child: Text(
+                                     _logic.errorMessage!,
+                                     style: TextStyle(
+                                       color: Colors.red.shade700,
+                                       fontSize: 12,
+                                     ),
+                                   ),
+                                 ),
+                               ),
                             ),
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            // Right panel: Lua editor
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'Lua Script',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        onPressed: _showLuaCheatSheetDialog,
+                        tooltip: 'Lua Cheat Sheet',
+                        icon: const Icon(Icons.menu_book_outlined),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        iconSize: 20,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _logic.scriptController,
+                      maxLines: null,
+                      expands: true,
+                      textAlignVertical: TextAlignVertical.top,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                      ),
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        hintText: 'Enter Lua code here...',
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        contentPadding: const EdgeInsets.all(12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Script Templates',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  FilledButton.tonal(
+                                    onPressed: () =>
+                                        _logic.loadScriptTemplate(simpleAddonScriptAsset),
+                                    child: const Text('Simple Addon'),
+                                  ),
+                                  FilledButton.tonal(
+                                    onPressed: () =>
+                                        _logic.loadScriptTemplate(tableAddonScriptAsset),
+                                    child: const Text('Addon Table'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: _logic.resetScriptToDefault,
+                              child: const Text('Clear'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          ),
         ),
-      ],
+      ),
     );
-  }
-
-  String _formatTime(DateTime dt) {
-    final h = dt.hour.toString().padLeft(2, '0');
-    final m = dt.minute.toString().padLeft(2, '0');
-    final s = dt.second.toString().padLeft(2, '0');
-    final ms = dt.millisecond.toString().padLeft(3, '0');
-    return '$h:$m:$s.$ms';
   }
 }
